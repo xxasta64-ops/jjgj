@@ -1,76 +1,64 @@
 name: Build 3AMOO-SENSI APK
 
 on:
-  workflow_dispatch:
-  push:
-    branches: [ main, master ]
-  pull_request:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+workflow_dispatch:
+push:
+branches:
+- main
+- master
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+build:
+runs-on: ubuntu-latest
 
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
+steps:
+  - name: Checkout source
+    uses: actions/checkout@v4
 
-      - name: Extract project zip if uploaded as zip
-        run: |
-          if [ -z "$(find . -name settings.gradle.kts -not -path './.git/*' | head -n 1)" ]; then
-            for z in ./*.zip; do
-              [ -f "$z" ] && echo "Extracting $z" && unzip -q -o "$z" -d ./extracted
-            done
-          fi
+  - name: Extract project zip if uploaded as zip
+    run: |
+      if [ -f *.zip ]; then
+        mkdir -p extracted
+        unzip -o "$(find . -maxdepth 1 -name '*.zip' | head -n 1)" -d extracted
+      fi
 
-      - name: Locate project folder
-        id: loc
-        run: |
-          F=$(find . -name settings.gradle.kts -not -path "*/node_modules/*" | head -n 1)
-          if [ -z "$F" ]; then
-            echo "settings.gradle.kts not found. Files in repo:"; ls -R | head -50; exit 1
-          fi
-          DIR=$(dirname "$F")
-          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-          echo "Project folder: $DIR"
+  - name: Locate project folder
+    run: |
+      if [ -d extracted ]; then
+        PROJECT_DIR=$(find extracted -name settings.gradle.kts -printf '%h\n' | head -n 1)
+      else
+        PROJECT_DIR="."
+      fi
+      echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+      echo "Project directory: $PROJECT_DIR"
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+  - name: Set up Java 17
+    uses: actions/setup-java@v4
+    with:
+      distribution: temurin
+      java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
+  - name: Set up Android SDK
+    uses: android-actions/setup-android@v3
 
-      - name: Set up Gradle 8.7
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+  - name: Set up Gradle 8.9
+    uses: gradle/actions/setup-gradle@v3
+    with:
+      gradle-version: '8.9'
 
-      - name: Build Debug APK
-        working-directory: ${{ steps.loc.outputs.dir }}
-        run: |
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew --no-daemon --stacktrace assembleDebug
-          else
-            gradle --no-daemon --stacktrace assembleDebug
-          fi
+  - name: Install Android SDK packages
+    run: |
+      yes | sdkmanager --licenses
+      sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: 3AMOO-SENSI-debug-apk
-          path: ${{ steps.loc.outputs.dir }}/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
+  - name: Build Debug APK
+    run: |
+      cd "$PROJECT_DIR"
+      gradle --no-daemon assembleDebug
+
+  - name: Upload APK
+    uses: actions/upload-artifact@v4
+    with:
+      name: 3AMOO-SENSI-APK
+      path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+      if-no-files-found: error
